@@ -1,0 +1,68 @@
+theaters:
+  # Major chain / stable site families
+  - id: mathaeser
+    name: Mathäser
+    city: München
+    method: http
+    url: https://www.mathaeser.de/mm/programm
+    enabled: true
+
+  - id: cinemaxx_muenchen
+    name: Cinemaxx
+    city: München
+    method: browser
+    url: https://www.cinemaxx.de/kinoprogramm/m%C3%BCnchen/jetzt-im-kino
+    enabled: true
+
+  - id: cineplex_muenchen
+    name: Cineplex
+    city: Germering
+    method: browser
+    url: https://www.cineplex.de/germering/programm
+    enabled: true
+
+  - id: cinema_muenchen
+    name: Cinema
+    city: München
+    method: http
+    url: https://cinema-muenchen.com/de/programmuebersicht/
+    enabled: true
+
+  - id: city_kinos
+    name: City Kinos
+    city: München
+    method: http
+    url: https://www.city-kinos.de/en/films
+    enabled: true
+
+  # KINOPOLIS has a shared program architecture; add every location URL
+  # as another registry entry once its official location slug is confirmed.
+  - id: kinopolis_hamburg_hafencity
+    name: Kinopolis
+    city: Hamburg HafenCity
+    method: browser
+    url: https://www.kinopolis.de/hh/programm
+    enabled: true
+
+  - id: kinopolis_darmstadt
+    name: Kinopolis
+    city: Darmstadt
+    method: browser
+    url: https://www.kinopolis.de/kp/programm
+    enabled: true
+
+  # Examples from the existing Theater export. These remain disabled until
+  # an official program URL is mapped and verified.
+  - id: independent_universum_city_karlsruhe
+    name: Universum-City
+    city: Karlsruhe
+    method: browser
+    url: "https://www.universum-city.de/de/programm"
+    enabled: false
+
+  - id: independent_gloria_palast_muenchen
+    name: Gloria Palast
+    city: München
+    method: browser
+    url: "https://www.gloria-palast.de/gp/programm"
+    enabled: false

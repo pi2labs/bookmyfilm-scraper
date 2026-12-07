@@ -1,0 +1,24 @@
+# Mathäser currently exposes movie titles, showtimes and hall names
+# in server-rendered program markup. These selectors are fallbacks, not
+# absolute XPath expressions.
+movie_containers:
+  - article
+  - '[class*="film"]'
+  - '[class*="movie"]'
+
+title:
+  - 'h2'
+  - 'h3'
+  - '[class*="title"]'
+  - '[class*="filmname"]'
+
+showtime:
+  - 'a'
+  - 'button'
+  - '[class*="showtime"]'
+  - '[class*="time"]'
+
+screen:
+  - '[class*="screen"]'
+  - '[class*="saal"]'
+  - '[class*="hall"]'

@@ -1,0 +1,25 @@
+# These are examples of theaters from the existing Book My Film theater
+# export that need an official URL + site-specific parser before enabling.
+#
+# Do not enable an independent cinema with a guessed URL. Add it only after
+# inspecting its real program structure.
+
+unsupported_theater_families:
+  - name: Donau Film und Sterne
+    city: Ulm
+  - name: Mephisto Ulm
+    city: Ulm
+  - name: Scharfrichter Kino
+    city: Passau
+  - name: Promenade Lichtspiele
+    city: Passau
+  - name: Schloßtheater
+    city: Münster
+  - name: Capitol Filmkunsttheater
+    city: Marburg
+  - name: Programmkino Rex
+    city: Darmstadt
+  - name: Universum-City
+    city: Karlsruhe
+  - name: Gloria Palast
+    city: München
