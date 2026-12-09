@@ -125,3 +125,10 @@ def test_cinemaxx_is_scraped_once_for_all_available_dates():
 
     assert _dates_for_entry({"id": "cinemaxx_muenchen"}, dates) == dates[:1]
     assert _dates_for_entry({"id": "mathaeser"}, dates) == dates
+
+
+def test_cineplex_is_scraped_once_for_all_dates_in_its_program():
+    dates = _dates(date(2026, 12, 7), 10)
+
+    assert _dates_for_entry({"id": "cineplex_muenchen"}, dates) == dates[:1]
+    assert _dates_for_entry({"id": "cineplex_neufahrn"}, dates) == dates[:1]

@@ -93,6 +93,7 @@ def run_registry(entry, target_date, output_root="output", headed=False,
                  debug=False, dry_run=False, allow_empty=False):
     cls = scraper_for_registry(entry)
     # Registry values override class defaults.
+    cls.id = entry["id"]
     cls.name = entry["name"]
     cls.city = entry["city"]
     cls.url = entry["url"]

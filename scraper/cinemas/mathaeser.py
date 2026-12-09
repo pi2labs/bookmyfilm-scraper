@@ -1,4 +1,5 @@
 import re
+from datetime import date, timedelta
 from bs4 import BeautifulSoup, Tag
 from scraper.cinemas.base import BaseCinemaScraper
 from scraper.models import (
@@ -18,41 +19,42 @@ class MathaeserScraper(BaseCinemaScraper):
     url = "https://www.mathaeser.de/mm/programm"
 
     def scrape(self) -> ScrapeResult:
-        program_url = self._day_program_url()
-        soup = self.http.soup(program_url)
         result = ScrapeResult()
         result.theaters.append(TheaterRecord(self.name, self.city))
-
-        candidates = soup.select("section.movie") or soup.select(
-            "article, [class*='film'], [class*='movie'], [class*='Film'], [class*='Movie']"
-        )
-
         seen_titles = set()
-        for node in candidates:
-            title = self._title(node)
-            if not title or len(title) < 2:
-                continue
-            if self._looks_like_non_movie(title):
-                continue
+        visited_urls = set()
+        program_url = self.url.rstrip("/")
 
-            # Avoid treating arbitrary nested film elements as independent movies.
-            normalized = title.casefold()
-            if normalized in seen_titles:
-                continue
-            seen_titles.add(normalized)
+        while program_url and program_url not in visited_urls:
+            visited_urls.add(program_url)
+            soup = self.http.soup(program_url)
+            performance_dates = self._performance_dates(soup)
+            candidates = soup.select("section.movie") or soup.select(
+                "article, [class*='film'], [class*='movie'], [class*='Film'], [class*='Movie']"
+            )
 
-            movie = MovieRecord(title=title)
-            result.movies.append(movie)
-            result.movie_theaters.append(MovieTheaterRecord(title, self.name))
+            for node in candidates:
+                title = self._title(node)
+                if not title or len(title) < 2 or self._looks_like_non_movie(title):
+                    continue
 
-            # Parse showtime blocks inside the movie section.
-            shows = self._showtimes(node, title)
-            for show in shows:
-                result.showtimes.append(show)
-                if show.screen:
-                    result.screens.append(ScreenRecord(show.screen, self.name))
-                for fmt in show.formats:
-                    result.formats.append(FormatRecord(fmt))
+                # Avoid treating arbitrary nested film elements as independent movies.
+                normalized = title.casefold()
+                if normalized not in seen_titles:
+                    seen_titles.add(normalized)
+                    result.movies.append(MovieRecord(title=title))
+                    result.movie_theaters.append(
+                        MovieTheaterRecord(title, self.name)
+                    )
+
+                for show in self._showtimes(node, title, performance_dates):
+                    result.showtimes.append(show)
+                    if show.screen:
+                        result.screens.append(ScreenRecord(show.screen, self.name))
+                    for fmt in show.formats:
+                        result.formats.append(FormatRecord(fmt))
+
+            program_url = self._next_week_url(soup)
 
         # If the site's markup nests all content differently, use a second
         # text-driven fallback. It is intentionally conservative.
@@ -70,9 +72,62 @@ class MathaeserScraper(BaseCinemaScraper):
         )
         return result
 
-    def _day_program_url(self) -> str:
-        base_url = re.sub(r"/woche(?:-\d+)?$", "", self.url.rstrip("/"))
-        return f"{base_url}/tagesprogramm-{self.target_date.isoformat()}"
+    def _next_week_url(self, soup: BeautifulSoup) -> str:
+        next_week = soup.select_one("svg.triangle--right[onclick]")
+        if not next_week:
+            return ""
+        match = re.search(
+            r"""window\.location\.href\s*=\s*['"]([^'"]+)['"]""",
+            next_week.get("onclick", ""),
+        )
+        return absolute_url(self.url, match.group(1)) if match else ""
+
+    def _performance_dates(self, soup: BeautifulSoup):
+        program_date = None
+        for script in soup.find_all("script"):
+            script_text = script.string or script.get_text()
+            match = re.search(
+                r"""programDate\s*=\s*new Date\(['"](\d{4}-\d{2}-\d{2})['"]\)""",
+                script_text,
+            )
+            if match:
+                program_date = date.fromisoformat(match.group(1))
+                break
+
+        if program_date is None:
+            return {}
+
+        performance_dates = {}
+        for day in soup.select(".prog-nav__item[data-index]"):
+            day_label = day.select_one(".prog-nav__day")
+            day_text = clean_text(
+                day_label.get_text(" ", strip=True)
+                if day_label
+                else day.get_text(" ", strip=True)
+            )
+            if re.search(r"\bheute\b", day_text, re.I):
+                show_date = program_date
+            elif re.search(r"\bmorgen\b", day_text, re.I):
+                show_date = program_date + timedelta(days=1)
+            else:
+                date_match = re.search(r"(?<!\d)(\d{1,2})\.\s*(\d{1,2})\.", day_text)
+                if not date_match:
+                    continue
+                day_number, month = map(int, date_match.groups())
+                year = program_date.year
+                if month < program_date.month and program_date.month - month > 6:
+                    year += 1
+                elif month > program_date.month and month - program_date.month > 6:
+                    year -= 1
+                try:
+                    show_date = date(year, month, day_number)
+                except ValueError:
+                    continue
+            performance_ids = day.get("data-performance-ids", "")
+            for performance_id in re.split(r"[\[\],\s]+", performance_ids):
+                if performance_id:
+                    performance_dates[performance_id] = show_date
+        return performance_dates
 
     def _title(self, node: Tag) -> str:
         title_link = node.select_one("h2 a[href*='/filmdetail/']")
@@ -92,7 +147,8 @@ class MathaeserScraper(BaseCinemaScraper):
                 return text
         return ""
 
-    def _showtimes(self, node: Tag, title: str):
+    def _showtimes(self, node: Tag, title: str, performance_dates=None):
+        performance_dates = performance_dates or {}
         out = []
         performances = node.select(".prog2__cont")
         if performances:
@@ -102,12 +158,13 @@ class MathaeserScraper(BaseCinemaScraper):
                     continue
                 context = clean_text(performance.get_text(" ", strip=True))
                 lang, original = language_from_marker(context)
+                performance_id = performance.get("data-performance-id", "")
                 out.append(
                     ShowtimeRecord(
                         movie=title,
                         booking_link=absolute_url(self.url, time_el.get("href")),
                         theater=self.name,
-                        date=self.target_date,
+                        date=performance_dates.get(performance_id, self.target_date),
                         start_time=parse_time(time_el.get_text(" ", strip=True)),
                         screen=self._screen(context),
                         original_version=original,

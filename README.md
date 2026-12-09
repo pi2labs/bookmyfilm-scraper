@@ -185,12 +185,12 @@ The scraper collects all results it can obtain and writes ONE combined import
 package. For date-based cinemas, `--days` controls the requested window; the
 default 10 dates cover today and the next 9 days. The option is not a promise
 that a cinema publishes that many days; each cinema controls its own
-publication horizon. CinemaxX instead fetches every film and showtime in its
-published schedule, including dates beyond that window, and does not need to
-launch Playwright or Chromium.
-For Mathäser, the scraper requests the date-specific program page for each day
-in the window, and Movie.xlsx contains the title and a lowercase, hyphenated
-slug with other movie details blank.
+publication horizon. CinemaxX retrieves every film and showtime in its
+published schedule, including dates beyond that window. Cineplex Germering and
+Neufahrn each render their published schedule on one program page; the scraper collects all displayed
+dates and embedded performances from that page, including sessions without a
+rendered ticket link, and does not use `--days` as a limit. Mathäser follows
+its weekly program pages until no further week is published.
 
 Important: if a cinema only publishes 7 days, running the scraper every 10 days
 creates a 3-day freshness gap. If you want the frontend to always have the

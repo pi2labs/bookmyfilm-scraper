@@ -21,6 +21,13 @@ theaters:
     url: https://www.cineplex.de/germering/programm
     enabled: true
 
+  - id: cineplex_neufahrn
+    name: Cineplex
+    city: Neufahrn
+    method: browser
+    url: https://www.cineplex.de/neufahrn/programm
+    enabled: true
+
   - id: cinema_muenchen
     name: Cinema
     city: München

@@ -16,7 +16,7 @@ def _dates(start: date, days: int):
 
 
 def _dates_for_entry(entry, dates):
-    if entry["id"].startswith("cinemaxx"):
+    if entry["id"].startswith(("cinemaxx", "cineplex")):
         return dates[:1]
     return dates
 

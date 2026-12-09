@@ -1,3 +1,4 @@
+import json
 import re
 from datetime import date
 
@@ -35,6 +36,7 @@ class CineplexScraper(BaseCinemaScraper):
             self.id,
         )
 
+        performance_dates = self._performance_dates(html)
         soup = BeautifulSoup(
             html,
             "lxml",
@@ -125,7 +127,13 @@ class CineplexScraper(BaseCinemaScraper):
                 container,
                 title,
                 result,
+                performance_dates,
             )
+
+        self._parse_embedded_showtimes(
+            html,
+            result,
+        )
 
         # ---------------------------------------------------------
         # Deduplicate
@@ -177,9 +185,8 @@ class CineplexScraper(BaseCinemaScraper):
         if not result.showtimes:
 
             result.warnings.append(
-                f"Cineplex returned no showtimes for "
-                f"{self.target_date}. "
-                f"Check the rendered DOM or Cineplex structure."
+                "Cineplex returned no showtimes in the published program. "
+                "Check the rendered DOM or Cineplex structure."
             )
 
         return result
@@ -193,6 +200,7 @@ class CineplexScraper(BaseCinemaScraper):
         container,
         title,
         result,
+        performance_dates=None,
     ):
         """
         Parse Cineplex's rendered movie block.
@@ -210,12 +218,15 @@ class CineplexScraper(BaseCinemaScraper):
         We walk the DOM in document order and keep track of the
         current date.
 
-        Only ticket links belonging to self.target_date are stored.
+        Ticket links for every date published in the rendered program are stored.
         """
 
         current_date = None
+        current_year = self.target_date.year
+        previous_month = None
         current_screen = ""
         current_context = ""
+        performance_dates = performance_dates or {}
 
         # ---------------------------------------------------------
         # Walk all elements in document order.
@@ -230,6 +241,10 @@ class CineplexScraper(BaseCinemaScraper):
                 "b",
                 "p",
                 "time",
+                "h1",
+                "h2",
+                "h3",
+                "h4",
             ]
         ):
 
@@ -247,13 +262,21 @@ class CineplexScraper(BaseCinemaScraper):
             # DATE
             # -----------------------------------------------------
 
-            parsed_date = self._parse_date(
-                text
-            )
+            parsed_date = self._parse_date(text, current_year)
 
             if parsed_date:
+                if (
+                    previous_month is None
+                    and parsed_date.month < self.target_date.month
+                ) or (
+                    previous_month is not None
+                    and previous_month - parsed_date.month > 6
+                ):
+                    current_year += 1
+                    parsed_date = self._parse_date(text, current_year)
 
                 current_date = parsed_date
+                previous_month = current_date.month
                 current_screen = ""
                 current_context = ""
 
@@ -314,27 +337,11 @@ class CineplexScraper(BaseCinemaScraper):
             # We MUST know which date this belongs to.
             # -----------------------------------------------------
 
-            if current_date is None:
-                continue
-
-            # -----------------------------------------------------
-            # IMPORTANT:
-            #
-            # The CLI invokes this scraper once per target date.
-            #
-            # Therefore only keep the current requested date.
-            # -----------------------------------------------------
-
-            if current_date != self.target_date:
-
-                if self.debug:
-                    print(
-                        f"[SKIP DATE] "
-                        f"{title} | "
-                        f"{current_date} | "
-                        f"{start_time}"
-                    )
-
+            performance_id = self._performance_id(href)
+            show_date = performance_dates.get(performance_id)
+            if show_date is None:
+                show_date = current_date
+            if show_date is None:
                 continue
 
             # -----------------------------------------------------
@@ -418,7 +425,7 @@ class CineplexScraper(BaseCinemaScraper):
                     movie=title,
                     booking_link=booking_link,
                     theater=self.name,
-                    date=current_date,
+                    date=show_date,
                     start_time=start_time,
                     screen=screen,
                     original_version=original,
@@ -436,7 +443,7 @@ class CineplexScraper(BaseCinemaScraper):
                 print(
                     f"[SHOWTIME] "
                     f"{title} | "
-                    f"{current_date} | "
+                    f"{show_date} | "
                     f"{start_time} | "
                     f"{screen} | "
                     f"{booking_link}"
@@ -449,6 +456,7 @@ class CineplexScraper(BaseCinemaScraper):
     def _parse_date(
         self,
         text,
+        year=None,
     ):
         """
         Parse:
@@ -482,16 +490,7 @@ class CineplexScraper(BaseCinemaScraper):
             match.group(2)
         )
 
-        year = self.target_date.year
-
-        # Year rollover:
-        #
-        # target date: December
-        # page date: January
-        #
-        if month < self.target_date.month - 6:
-
-            year += 1
+        year = year or self.target_date.year
 
         try:
 
@@ -504,6 +503,229 @@ class CineplexScraper(BaseCinemaScraper):
         except ValueError:
 
             return None
+
+    @staticmethod
+    def _performance_dates(html):
+        performance_dates = {}
+        pattern = re.compile(
+            r'performanceId\\":\\"([^"\\]+)\\",'
+            r'\\"performanceDateAndTime\\":\\"'
+            r'(\d{4}-\d{2}-\d{2})T'
+        )
+        for performance_id, date_text in pattern.findall(html):
+            try:
+                performance_dates[performance_id] = date.fromisoformat(date_text)
+            except ValueError:
+                continue
+        return performance_dates
+
+    def _parse_embedded_showtimes(self, html, result):
+        events = re.compile(
+            r'movieTitle\\":\\"(?P<title>.*?)(?=\\",)'
+            r'|performanceId\\":\\"(?P<id>[^"\\]+)\\",'
+            r'\\"performanceDateAndTime\\":\\"'
+            r'(?P<datetime>\d{4}-\d{2}-\d{2}T[^"\\]+)',
+            re.S,
+        )
+        existing_ids = {
+            self._performance_id(showtime.booking_link)
+            for showtime in result.showtimes
+        }
+        seen_ids = set()
+        movies_by_title = {
+            movie.title.casefold(): movie
+            for movie in result.movies
+        }
+        current_title = ""
+
+        for event in events.finditer(html):
+            raw_title = event.group("title")
+            if raw_title is not None:
+                try:
+                    current_title = json.loads(f'"{raw_title}"')
+                except json.JSONDecodeError:
+                    current_title = raw_title
+                continue
+
+            performance_id = event.group("id")
+            if performance_id in seen_ids:
+                continue
+            seen_ids.add(performance_id)
+            if performance_id in existing_ids or not current_title:
+                continue
+
+            center_index = html.rfind(
+                "centerWinticketId",
+                0,
+                event.start(),
+            )
+            record_start = html.rfind("{", 0, center_index)
+            record = html[
+                record_start:event.end() + 300
+            ]
+
+            center_name = self._serialized_string(
+                record,
+                "centerName",
+            )
+            if (
+                center_name
+                and self.city
+                and self.city.casefold() not in center_name.casefold()
+            ):
+                continue
+
+            show_date_text = event.group("datetime")[:10]
+            try:
+                show_date = date.fromisoformat(show_date_text)
+            except ValueError:
+                continue
+
+            start_time = parse_time(event.group("datetime"))
+            if not start_time:
+                continue
+
+            title = clean_text(current_title)
+            if not title:
+                continue
+            if title.casefold() not in movies_by_title:
+                result.movies.append(MovieRecord(title=title))
+                result.movie_theaters.append(
+                    MovieTheaterRecord(title, self.name)
+                )
+                movies_by_title[title.casefold()] = result.movies[-1]
+
+            auditorium = self._serialized_string(
+                record,
+                "auditoriumName",
+            )
+            screen = self._screen(auditorium) or clean_text(auditorium)
+            if screen:
+                result.screens.append(ScreenRecord(screen, self.name))
+
+            release_capabilities = self._serialized_reference(
+                html,
+                record,
+                "releaseCapabilities",
+            )
+            technical_capabilities = self._serialized_reference(
+                html,
+                release_capabilities,
+                "technicalCapabilities",
+            )
+            formats = self._formats(
+                " ".join(
+                    (
+                        release_capabilities,
+                        technical_capabilities,
+                        auditorium,
+                    )
+                )
+            )
+            if self._serialized_boolean(record, "isAtmos"):
+                formats.append("ATMOS")
+            if self._serialized_boolean(record, "fourdDbox"):
+                formats.append("D-BOX")
+            formats = list(dict.fromkeys(formats))
+            result.formats.extend(
+                FormatRecord(fmt)
+                for fmt in formats
+            )
+
+            auditorium_capabilities = self._serialized_reference(
+                html,
+                record,
+                "auditoriumCapabilities",
+            )
+            wheelchair_accessible = self._serialized_boolean(
+                auditorium_capabilities,
+                "auditoriumHasBarrierefrei",
+            )
+            language, original = language_from_marker(
+                " ".join((record, release_capabilities))
+            )
+            center_order = self._serialized_string(
+                record,
+                "centerCineOrderNumber",
+            )
+            sellable = self._serialized_boolean(
+                record,
+                "performanceIsSellable",
+            )
+            booking_link = ""
+            if sellable and center_order:
+                booking_link = absolute_url(
+                    "https://tickets.cineplex.de",
+                    f"/checkout/{center_order}/{performance_id}",
+                )
+
+            result.showtimes.append(
+                ShowtimeRecord(
+                    movie=title,
+                    booking_link=booking_link,
+                    theater=self.name,
+                    date=show_date,
+                    start_time=start_time,
+                    screen=screen,
+                    original_version=original,
+                    formats=formats,
+                    price=None,
+                    language=language,
+                    wheelchair_accessible=wheelchair_accessible,
+                )
+            )
+
+            if self.debug:
+                print(
+                    f"[CINEPLEX EMBEDDED SHOWTIME] "
+                    f"{title} | {show_date} | {start_time} | "
+                    f"{screen} | {booking_link}"
+                )
+
+    @staticmethod
+    def _serialized_string(text, key):
+        match = re.search(
+            re.escape(key) + r'\\":\\"([^"\\]*)',
+            text,
+        )
+        return match.group(1) if match else ""
+
+    @classmethod
+    def _serialized_reference(cls, html, text, key):
+        reference = cls._serialized_string(text, key)
+        if not reference.startswith("$"):
+            return ""
+        match = re.search(
+            rf'(?:^|\\n|\n)\s*{re.escape(reference[1:])}:\s*',
+            html,
+        )
+        if not match:
+            return ""
+        value = html[match.end():].lstrip()
+        if value.startswith("{"):
+            end = value.find("}")
+        elif value.startswith("["):
+            end = value.find("]")
+        else:
+            return ""
+        return value[1:end] if end > 0 else ""
+
+    @staticmethod
+    def _serialized_boolean(text, key):
+        match = re.search(
+            re.escape(key) + r'\\":(true|false)',
+            text,
+        )
+        return bool(match and match.group(1) == "true")
+
+    @staticmethod
+    def _performance_id(href):
+        match = re.search(
+            r"/checkout/[^/]+/([^/?#]+)",
+            href or "",
+            re.I,
+        )
+        return match.group(1) if match else ""
 
     # =============================================================
     # SHOWTIME CONTEXT
@@ -581,33 +803,22 @@ class CineplexScraper(BaseCinemaScraper):
         soup
     ):
 
-        candidates = []
+        cineplex_sections = []
+        for node in soup.find_all(True):
+            classes = node.get("class") or []
+            if any(
+                "screening-section" in class_name.casefold()
+                and "__movie-" not in class_name
+                for class_name in classes
+            ) and node.select_one("h2") and node.select_one(
+                "a[href*='tickets.cineplex.de']"
+            ):
+                cineplex_sections.append(node)
 
-        for selector in (
-            "article",
-            "[class*='movie']",
-            "[class*='Movie']",
-            "[class*='film']",
-            "[class*='Film']",
-            "[class*='program']",
-            "[class*='Program']",
-            "main section",
-        ):
+        if cineplex_sections:
+            return cineplex_sections
 
-            candidates.extend(
-                soup.select(selector)
-            )
-
-        # Remove duplicates by object identity.
-        candidates = list(
-            dict.fromkeys(
-                id(x)
-                for x in candidates
-            )
-        )
-
-        # Rebuild isn't possible from ids, so select again and
-        # preserve objects.
+        # Preserve the selected elements while removing duplicates.
         objects = []
 
         seen = set()
@@ -656,9 +867,7 @@ class CineplexScraper(BaseCinemaScraper):
 
                 if (
                     other in node.descendants
-                    and self._looks_like_movie_container(
-                        other
-                    )
+                    and CineplexScraper._looks_like_movie_container(other)
                 ):
                     contains_smaller = True
                     break
