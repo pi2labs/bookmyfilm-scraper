@@ -60,7 +60,7 @@ def export_result(result: ScrapeResult, output_dir: Path):
             "writers", "release_date", "poster_url", "trailer_url"
         ],
         [[
-            None, x.title, _movie_slug(x.title), None, x.synopsis or None,
+            None, x.title, _movie_slug(x.title), x.rating, x.synopsis or None,
             x.duration, x.genres or None, x.age_group or None, None, None,
             None, None, x.release_date, x.poster_url or None, x.trailer_url or None
         ] for x in result.movies],

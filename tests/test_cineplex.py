@@ -1,6 +1,7 @@
 from datetime import date, time
 
 from scraper.cinemas.cineplex import CineplexScraper
+from scraper.models import MovieRecord
 from scraper.runner import load_registry, scraper_for_registry
 
 
@@ -48,10 +49,7 @@ def test_cineplex_scrapes_all_dates_from_program_and_handles_year_rollover():
         ("https://www.cineplex.de/germering/programm", "cineplex_germering")
     ]
     assert [movie.title for movie in result.movies] == ["Winter Film"]
-    assert result.movies[0].duration == 123
-    assert result.movies[0].age_group == "12"
-    assert result.movies[0].genres == "Action / Drama"
-    assert result.movies[0].poster_url == "https://images.example/poster.jpg"
+    assert result.movies[0] == MovieRecord(title="Winter Film")
     assert [
         (show.date, show.start_time)
         for show in result.showtimes
@@ -135,3 +133,29 @@ def test_cineplex_adds_unlinked_embedded_performances_without_duplicates():
     assert hidden.screen == "Kino 4"
     assert set(hidden.formats) == {"3D", "IMAX", "ATMOS"}
     assert hidden.wheelchair_accessible
+
+
+def test_cineplex_preserves_simultaneous_screenings_in_unspaced_auditoriums():
+    html = """
+    <div class="screening-section">
+      <h2>Concert Film</h2>
+      <div>
+        <h3>DI 29.12.</h3>
+        <div>Kino15, Cineplex Neufahrn
+          <a href="https://tickets.cineplex.de/checkout/318/first">12:45</a>
+        </div>
+        <div>Kino16, Cineplex Neufahrn
+          <a href="https://tickets.cineplex.de/checkout/318/second">12:45</a>
+        </div>
+      </div>
+    </div>
+    """
+    scraper = CineplexScraper(date(2026, 12, 11), browser_client=FakeBrowser(html))
+    scraper.city = "Neufahrn"
+
+    result = scraper.scrape()
+
+    assert [(show.start_time, show.screen) for show in result.showtimes] == [
+        (time(12, 45), "Kino 15"),
+        (time(12, 45), "Kino 16"),
+    ]

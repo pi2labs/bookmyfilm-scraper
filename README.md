@@ -61,7 +61,7 @@ export TMDB_API_KEY="your_tmdb_api_key"
 ```
 
 The scraper also reads these variable names from a project-root `.env` file.
-When set, it looks up each movie in TMDB and fills synopsis, duration
+When set, it looks up each movie in TMDB and fills rating, synopsis, duration
 in minutes, genres, German age certification and theatrical release date,
 poster URL and YouTube trailer URL in `Movie.xlsx`. It prefers the German
 theatrical date (falling back to limited release or premiere) and German
@@ -70,6 +70,10 @@ Only exact title matches are used; non-matches are listed as warnings in
 `scrape_report.json`. Without a token, the scraper still exports titles, slugs
 and any metadata already collected from cinema websites, and records that TMDB
 enrichment was skipped.
+
+For Cineplex, movie records contain only the cinema title before TMDB
+enrichment. The exporter generates the slug from that title; unavailable or
+unmatched TMDB metadata remains empty rather than using Cineplex metadata.
 
 TMDB data is subject to TMDB's terms of use and attribution requirements.
 

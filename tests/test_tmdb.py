@@ -1,4 +1,5 @@
 from datetime import date
+from decimal import Decimal
 
 from scraper.models import MovieRecord, ScrapeResult
 from scraper.tmdb import TmdbClient, enrich_result, load_tmdb_credentials
@@ -38,6 +39,7 @@ def test_tmdb_enriches_movie_with_german_metadata():
         },
         {
             "overview": "Movie description",
+            "vote_average": 7.8,
             "runtime": 108,
             "genres": [{"name": "Drama"}, {"name": "Komödie"}],
             "poster_path": "/poster.jpg",
@@ -74,6 +76,7 @@ def test_tmdb_enriches_movie_with_german_metadata():
     assert TmdbClient("test-token", session).enrich_movie(movie)
 
     assert movie.synopsis == "Movie description"
+    assert movie.rating == Decimal("7.8")
     assert movie.duration == 108
     assert movie.genres == "Drama, Komödie"
     assert movie.age_group == "12"
@@ -82,6 +85,16 @@ def test_tmdb_enriches_movie_with_german_metadata():
     assert movie.trailer_url == "https://www.youtube.com/watch?v=official-key"
     assert session.calls[0][1]["headers"]["Authorization"] == "Bearer test-token"
     assert session.calls[1][1]["params"]["language"] == "de-DE"
+
+
+def test_tmdb_preserves_zero_rating_and_existing_rating_if_unavailable():
+    movie = MovieRecord(title="A Film", rating=Decimal("8"))
+
+    TmdbClient._apply_details(movie, {"vote_average": 0})
+    assert movie.rating == Decimal("0")
+
+    TmdbClient._apply_details(movie, {})
+    assert movie.rating == Decimal("0")
 
 
 def test_tmdb_matches_language_suffix_and_title_diacritics():

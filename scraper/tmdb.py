@@ -2,6 +2,7 @@ import os
 import re
 import unicodedata
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 import requests
@@ -116,6 +117,9 @@ class TmdbClient:
 
     @staticmethod
     def _apply_details(movie: MovieRecord, details: dict):
+        rating = details.get("vote_average")
+        if rating is not None:
+            movie.rating = Decimal(str(rating))
         movie.synopsis = details.get("overview") or movie.synopsis
         movie.duration = details.get("runtime") or movie.duration
         movie.genres = ", ".join(

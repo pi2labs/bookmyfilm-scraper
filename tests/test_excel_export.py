@@ -1,4 +1,5 @@
 from datetime import date
+from decimal import Decimal
 
 from openpyxl import load_workbook
 
@@ -16,6 +17,7 @@ from scraper.runner import _qualify_theater_references
 def test_movie_export_populates_title_slug_and_tmdb_fields(tmp_path):
     movie = MovieRecord(
         title="  L'Été des rêves: Part 2!  ",
+        rating=Decimal("7.8"),
         synopsis="Movie description",
         duration=110,
         genres="Drama, Komödie",
@@ -32,7 +34,7 @@ def test_movie_export_populates_title_slug_and_tmdb_fields(tmp_path):
     assert rows[1][1:8] == (
         "  L'Été des rêves: Part 2!  ",
         "l-été-des-rêves-part-2",
-        None,
+        7.8,
         "Movie description",
         110,
         "Drama, Komödie",

@@ -91,23 +91,12 @@ class CineplexScraper(BaseCinemaScraper):
             ):
                 continue
 
-            text = clean_text(
-                container.get_text(
-                    " ",
-                    strip=True,
-                )
-            )
-
             # -----------------------------------------------------
             # Movie
             # -----------------------------------------------------
 
             movie = MovieRecord(
                 title=title,
-                duration=self._duration(text),
-                genres=self._genres(text),
-                age_group=self._fsk(text),
-                poster_url=self._poster(container),
             )
 
             result.movies.append(movie)
@@ -292,10 +281,7 @@ class CineplexScraper(BaseCinemaScraper):
             # SCREEN / SHOWTIME BLOCK
             # -----------------------------------------------------
 
-            if (
-                "Kino " in text
-                or "Saal " in text
-            ):
+            if re.search(r"\b(?:Kino|Saal)\s*[A-Za-z0-9]", text, re.I):
 
                 screen = self._screen(text)
 
@@ -775,12 +761,12 @@ class CineplexScraper(BaseCinemaScraper):
 
                 if (
                     re.search(
-                        r"\bKino\s+[A-Za-z0-9._-]+",
+                        r"\bKino\s*[A-Za-z0-9._-]+",
                         text,
                         re.I,
                     )
                     or re.search(
-                        r"\bSaal\s+[A-Za-z0-9._-]+",
+                        r"\bSaal\s*[A-Za-z0-9._-]+",
                         text,
                         re.I,
                     )
@@ -1020,107 +1006,6 @@ class CineplexScraper(BaseCinemaScraper):
                     )
 
         return formats or ["2D"]
-
-    # =============================================================
-    # DURATION
-    # =============================================================
-
-    @staticmethod
-    def _duration(text):
-
-        match = re.search(
-            r"(\d{2,3})\s*['’]",
-            text,
-        )
-
-        if match:
-
-            return int(
-                match.group(1)
-            )
-
-        match = re.search(
-            r"(\d{2,3})\s*"
-            r"(?:min|minuten)\b",
-            text,
-            re.I,
-        )
-
-        if match:
-
-            return int(
-                match.group(1)
-            )
-
-        return None
-
-    # =============================================================
-    # FSK
-    # =============================================================
-
-    @staticmethod
-    def _fsk(text):
-
-        match = re.search(
-            r"\bFSK\s*(?:ab\s*)?(\d+)",
-            text,
-            re.I,
-        )
-
-        return (
-            match.group(1)
-            if match
-            else ""
-        )
-
-    # =============================================================
-    # GENRES
-    # =============================================================
-
-    @staticmethod
-    def _genres(text):
-
-        # Example:
-        #
-        # 183' FSK 12 Action / Abenteuer
-
-        match = re.search(
-            r"\bFSK\s*\d+\s+"
-            r"(.+?)"
-            r"(?=\s+(?:DO|FR|SA|SO|MO|DI|MI)\s+\d{1,2}\.\d{1,2}\.?)",
-            text,
-            re.I,
-        )
-
-        if match:
-
-            return clean_text(
-                match.group(1)
-            )
-
-        return ""
-
-    # =============================================================
-    # POSTER
-    # =============================================================
-
-    @staticmethod
-    def _poster(node):
-
-        img = node.select_one(
-            "img"
-        )
-
-        if not img:
-            return ""
-
-        return (
-            img.get("src")
-            or img.get("data-src")
-            or img.get("data-lazy-src")
-            or img.get("data-original")
-            or ""
-        )
 
     # =============================================================
     # BAD TITLE
